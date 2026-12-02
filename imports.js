@@ -237,7 +237,7 @@
     const iSup = findFlexCol(header, ROSTER_PATTERNS.supervisor);
     const iHire = findFlexCol(header, ROSTER_PATTERNS.hireDate);
     const iBadge = findFlexCol(header, ROSTER_PATTERNS.badge);
-    const records = []; let noHire = 0; const noEmp = [];
+    const records = []; let noHire = 0; const noEmp = []; let orgSkipped = 0;
     for (let i = headerIdx + 1; i < r.length; i++) {
       const row = r[i]; if (!row) continue;
       if (!row[iEmp]) {                                   // a named row with no Employee # can't be imported
@@ -253,17 +253,23 @@
         Title: (first + " " + last).trim(),
         LastName: last,
         EmployeeId: String(row[iEmp]).trim(),
-        Division: iOrg >= 0 ? String(row[iOrg] || "") : "",
         Assignment: iWg >= 0 ? String(row[iWg] || "") : "",
         Supervisor: iSup >= 0 ? String(row[iSup] || "") : "",
         HireDate: hire,
         Rank: iRank >= 0 ? String(row[iRank] || "") : "",
         __row: rowNo(ws, i),
       });
+      // Org number (WorkingOrg → Division): written only when the file has exactly
+      // four digits. Blank or anything else leaves the existing value untouched
+      // (the field is left out of the update; new people get a blank).
+      const org = iOrg >= 0 ? String(row[iOrg] == null ? "" : row[iOrg]).trim() : "";
+      if (/^\d{4}$/.test(org)) records[records.length - 1].Division = org;
+      else if (iOrg >= 0) orgSkipped++;
       if (iBadge >= 0) records[records.length - 1].Badge = String(row[iBadge] == null ? "" : row[iBadge]).trim();
     }
     const warnings = [];
     if (iBadge < 0) warnings.push("No 'Badge' column found — badges on the roster won't be updated. Uploads that use badge numbers need them.");
+    if (orgSkipped) warnings.push(orgSkipped + " row(s) have a blank or non-4-digit org number \u2014 their existing org number is kept (left blank for new people).");
     if (noEmp.length) warnings.push(noEmp.length + " row(s) have a name but no employee number and were skipped — listed in Upload results.");
     if (iHire < 0) warnings.push("No hire/service date column found — course due-dates for new hires need it.");
     else if (noHire) warnings.push(noHire + " employee(s) have no hire/service date.");

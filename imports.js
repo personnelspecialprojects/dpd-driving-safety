@@ -495,14 +495,25 @@
 
       if (t.mode === "upsert") {
         DS.showLoading(result, "Comparing with the current roster…");
-        const existing = await DS.spGet(DS.LISTS.roster, { select: ["Id", "EmployeeId", "ActiveEmployee"] });
+        const existing = await DS.spGet(DS.LISTS.roster, { select: ["Id", "EmployeeId", "ActiveEmployee", "DriverStatus"] });
         state.rosterMode = null;   // must be chosen on every roster upload
         if (parsed.hasBadge && !(await DS.spFieldExists(DS.LISTS.roster, "Badge"))) {
           records.forEach(r => { delete r.Badge; });
           warnings.push("This file has badge numbers, but DrivingSafety_Roster has no 'Badge' column yet. Add it (Single line of text) and upload again so badges are stored.");
         }
-        const existingMap = {};
-        existing.forEach(e => { const k = key(e.EmployeeId); if (k) existingMap[k] = e; });
+        // If an Employee # has more than one roster record, update the copy that
+        // holds the designation (then active, then newest). In a full roster the
+        // extra copies are marked inactive so the app reads one record per person.
+        const hasDesig = e => !!String(e.DriverStatus || "").trim();
+        const keep = (a, b) => hasDesig(a) !== hasDesig(b) ? hasDesig(a)
+          : activeVal(a.ActiveEmployee) !== activeVal(b.ActiveEmployee) ? activeVal(a.ActiveEmployee) : (a.Id || 0) > (b.Id || 0);
+        const existingMap = {}, extraCopies = [];
+        existing.forEach(e => {
+          const k = key(e.EmployeeId); if (!k) return;
+          const cur = existingMap[k];
+          if (!cur) { existingMap[k] = e; return; }
+          if (keep(e, cur)) { extraCopies.push(cur); existingMap[k] = e; } else extraCopies.push(e);
+        });
         const seen = new Map(), dupRows = [];
         const unique = records.filter(r => {
           const k = key(r.EmployeeId);
@@ -514,7 +525,12 @@
         const toUpdate = [], toCreate = [];
         unique.forEach(r => { const ex = existingMap[key(r.EmployeeId)]; if (ex) toUpdate.push({ id: ex.Id, fields: r, wasActive: activeVal(ex.ActiveEmployee) }); else toCreate.push(r); });
         // Only people who are active now; anyone already inactive stays as they are.
-        const toInactivate = existing.filter(e => { const k = key(e.EmployeeId); return k && !fileIds.has(k) && activeVal(e.ActiveEmployee); });
+        const extraIds = new Set(extraCopies.map(e => e.Id));
+        const toInactivate = existing.filter(e => { const k = key(e.EmployeeId); return k && !fileIds.has(k) && activeVal(e.ActiveEmployee) && !extraIds.has(e.Id); });
+        const extraActive = extraCopies.filter(e => activeVal(e.ActiveEmployee));
+        if (extraCopies.length) warnings.push(extraCopies.length + " roster record(s) are extra copies of an Employee # that already has a record. The copy with the designation is the one updated." +
+          (extraActive.length ? " As a full roster, the " + extraActive.length + " active extra cop" + (extraActive.length === 1 ? "y is" : "ies are") + " marked inactive." : ""));
+        toInactivate.push.apply(toInactivate, extraActive.map(e => Object.assign({ __extra: true }, e)));
         const activeCount = existing.filter(e => activeVal(e.ActiveEmployee)).length;
         state.parsed = { mode: "upsert", records, toUpdate, toCreate, toInactivate, activeCount, fileCount: unique.length, warnings, fileName: file.name, noEmp: parsed.noEmp || [], dupRows };
         renderPreview(result, container);

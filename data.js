@@ -42,8 +42,12 @@
   // still treated as Primary (the default), but it's surfaced on the Dashboard.
   function isUnassigned(r) { return !String((r && r.DriverStatus) || "").trim(); }
   function designation(r) {
-    const s = String((r && r.DriverStatus) || "Primary").trim();
-    return (s === "Secondary" || s === "Non-Driver") ? s : "Primary";  // default Primary
+    // Case/spacing-tolerant, and accepts the spreadsheet's older terms
+    // ("Non-Primary" = Secondary) so a hand-typed value can't fall back to Primary.
+    const s = String((r && r.DriverStatus) || "").trim().toLowerCase().replace(/[\s_-]+/g, " ");
+    if (s === "secondary" || s === "non primary" || s === "nonprimary") return "Secondary";
+    if (s === "non driver" || s === "nondriver") return "Non-Driver";
+    return "Primary";                                                     // default Primary
   }
   function physicalRequired(r) { return designation(r) === "Primary"; }             // only Primary
   function courseRequired(r) { return designation(r) !== "Non-Driver"; }            // Primary + Secondary
@@ -199,11 +203,25 @@
     };
     function pushTo(map, emp, rec) { (map[emp] = map[emp] || []).push(rec); }
 
+    /* One roster record per employee. If an Employee # has more than one
+       record (e.g. "012345" and "12345"), the app uses the same copy
+       everywhere: active first, then one with a designation, then the newest.
+       Otherwise a designation saved on one copy could be ignored when the
+       other copy is read — e.g. a Secondary still showing a physical due. */
+    const better = (a, b) => {          // is a a better pick than b?
+      if (isActive(a) !== isActive(b)) return isActive(a);
+      if (isUnassigned(a) !== isUnassigned(b)) return !isUnassigned(a);
+      return (a.Id || 0) > (b.Id || 0);
+    };
+    idx.duplicateEmps = 0;
     cache.roster.forEach(r => {
       const emp = empKey(r.EmployeeId);
-      if (emp && (!idx.rosterByEmp[emp] || isActive(r))) idx.rosterByEmp[emp] = r;
-      if (isActive(r)) idx.activeRoster.push(r);
+      if (!emp) { if (isActive(r)) idx.activeRoster.push(r); return; }
+      const cur = idx.rosterByEmp[emp];
+      if (cur) idx.duplicateEmps++;
+      if (!cur || better(r, cur)) idx.rosterByEmp[emp] = r;
     });
+    Object.keys(idx.rosterByEmp).forEach(emp => { const r = idx.rosterByEmp[emp]; if (isActive(r)) idx.activeRoster.push(r); });
 
     /* ---- History model --------------------------------------------------
        Every record is kept (an employee log); nothing is overwritten.
@@ -413,11 +431,11 @@
       cache.idx.activeRoster.forEach(r => {
         const emp = empKey(r.EmployeeId);
         const s = this.physicalFor(cache, emp);
-        if (!s.applicable) return;                                     // Non-Driver: physicals don't apply
+        if (!s.required) return;                                       // only Primary (or unassigned) drivers need a physical
         let urgency = null;
         if (s.required && s.missing) urgency = "missing";               // Primary, none on record
         else if (s.dueDate && s.dueDate <= cutoff) urgency = s.overdue ? "overdue" : "due";
-        if (!urgency) return;                                            // Secondary w/ no physical is not flagged here
+        if (!urgency) return;
         out.push({
           employeeId: emp, name: r.Title, dueDate: s.dueDate,
           required: s.required, urgency, newHire: !!s.inGrace,

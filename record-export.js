@@ -147,6 +147,7 @@
       const ph = DS.compute.physicalFor(cache, emp);
       const status = !ph.applicable ? "Not required (Non-Driver)"
         : ph.inGrace ? "New hire \u2014 first physical due " + DS.fmtDate(ph.dueDate)
+        : !ph.required ? (ph.has && ph.dueDate ? "Not required \u2014 last physical " + (ph.overdue ? "expired " : "valid until ") + DS.fmtDate(ph.dueDate) : "Not required")
         : !ph.has ? (ph.required ? "No physical on record" + (ph.graceEnd ? " (was due " + DS.fmtDate(ph.graceEnd) + ")" : "") : "None on record (not required)")
         : !ph.dueDate ? "On record \u2014 no expiration date"
         : ph.overdue ? "Expired " + DS.fmtDate(ph.dueDate)

@@ -160,6 +160,7 @@
     if (!phys.has) return phys.required
       ? DS.badge("Required \u2014 none on record" + (phys.graceEnd ? " (was due " + DS.fmtDate(phys.graceEnd) + ")" : ""), "overdue")
       : DS.badge("Not required \u2014 none on record", "neutral");
+    if (!phys.required) return DS.badge("Not required (Secondary)" + (phys.dueDate ? (phys.overdue ? " \u00b7 last one expired " : " \u00b7 on file until ") + DS.fmtDate(phys.dueDate) : ""), "neutral");
     if (!phys.dueDate) return DS.badge("On record \u2014 no due date", "neutral");
     if (phys.overdue) return DS.badge("Overdue \u00b7 " + DS.fmtDate(phys.dueDate), "overdue");
     if (withinLead(phys.dueDate, leadDays)) return DS.badge("Due " + DS.fmtDate(phys.dueDate), phys.required ? "due" : "neutral");
